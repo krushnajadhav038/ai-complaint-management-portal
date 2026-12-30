@@ -1,7 +1,7 @@
 import math
 from datetime import date, datetime, time, timezone
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import String, case, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -90,21 +90,23 @@ async def list_complaints(
 
     direction = (lambda col: col.desc()) if sort_order == "desc" else (lambda col: col.asc())
 
+    category_text = func.lower(cast(Complaint.category, String))
+
     if sort_by == "product_category":
         order_clauses = [
             direction(func.lower(Complaint.product)),
-            direction(Complaint.category),
+            direction(category_text),
             Complaint.created_at.desc(),
         ]
     elif sort_by == "product":
         order_clauses = [
             direction(func.lower(Complaint.product)),
-            Complaint.category.asc(),
+            category_text.asc(),
             Complaint.created_at.desc(),
         ]
     elif sort_by == "category":
         order_clauses = [
-            direction(Complaint.category),
+            direction(category_text),
             func.lower(Complaint.product).asc(),
             Complaint.created_at.desc(),
         ]
