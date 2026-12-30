@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import complaints, health, products
 from app.core.config import get_settings
+from app.core.database import Base, engine
 
 logging.basicConfig(
     level=logging.INFO,
@@ -18,6 +19,10 @@ logger = logging.getLogger(__name__)
 async def lifespan(_app: FastAPI):
     settings = get_settings()
     settings.upload_path.mkdir(parents=True, exist_ok=True)
+    if settings.database_url.startswith("sqlite"):
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        logger.info("SQLite local database schema initialized")
     logger.info("Starting %s", settings.app_name)
     logger.info(
         "STT provider=%s (configured=%s) | LLM provider=%s (configured=%s)",
