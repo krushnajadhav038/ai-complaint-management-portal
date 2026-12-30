@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import logging
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,6 +11,9 @@ from openai import AsyncOpenAI
 from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
+
+_whisper_cache_lock = threading.Lock()
+_whisper_models: dict[tuple[str, str, str], object] = {}
 
 
 class AIProviderError(Exception):
@@ -31,6 +35,36 @@ class TranscriptionResult:
     text: str
     detected_language: str | None
     provider: str
+
+
+def _get_local_whisper_model(model_size: str, device: str, compute_type: str):
+    key = (model_size, device, compute_type)
+    cached = _whisper_models.get(key)
+    if cached is not None:
+        return cached
+
+    with _whisper_cache_lock:
+        cached = _whisper_models.get(key)
+        if cached is not None:
+            return cached
+
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as exc:
+            raise ProviderNotConfiguredError(
+                "Local Whisper selected but 'faster-whisper' is not installed. "
+                "Install backend/requirements-local-whisper.txt or switch STT_PROVIDER."
+            ) from exc
+
+        logger.info(
+            "Loading offline Whisper model size=%s device=%s compute_type=%s",
+            model_size,
+            device,
+            compute_type,
+        )
+        model = WhisperModel(model_size, device=device, compute_type=compute_type)
+        _whisper_models[key] = model
+        return model
 
 
 async def _transcribe_openai_compatible(
@@ -144,17 +178,15 @@ async def _transcribe_gemini(
 def _run_local_whisper(
     audio_path: Path, model_size: str, device: str, compute_type: str
 ) -> TranscriptionResult:
-    try:
-        from faster_whisper import WhisperModel
-    except ImportError as exc:
-        raise ProviderNotConfiguredError(
-            "Local Whisper selected but 'faster-whisper' is not installed. "
-            "Install backend/requirements-local-whisper.txt or switch STT_PROVIDER."
-        ) from exc
-
-    model = WhisperModel(model_size, device=device, compute_type=compute_type)
-    segments, info = model.transcribe(str(audio_path), beam_size=5)
+    model = _get_local_whisper_model(model_size, device, compute_type)
+    segments, info = model.transcribe(str(audio_path), beam_size=5, vad_filter=True)
     text = " ".join(segment.text.strip() for segment in segments if segment.text.strip())
+    if not text:
+        # Retry once without VAD in case a quiet/short recording was filtered out
+        segments, info = model.transcribe(str(audio_path), beam_size=5, vad_filter=False)
+        text = " ".join(
+            segment.text.strip() for segment in segments if segment.text.strip()
+        )
     if not text:
         raise AIProviderError(
             "No speech could be transcribed from the uploaded audio recording.",
@@ -173,9 +205,26 @@ async def transcribe_audio(
     configured, detail = settings.is_stt_configured()
     if not configured:
         raise ProviderNotConfiguredError(
-            f"Speech-to-Text provider '{settings.stt_provider}' is not ready: {detail}. "
-            "Set the required API key in backend/.env."
+            f"Speech-to-Text provider '{settings.stt_provider}' is not ready: {detail}."
         )
+
+    if settings.stt_provider == "local_whisper":
+        try:
+            return await asyncio.to_thread(
+                _run_local_whisper,
+                audio_path,
+                settings.whisper_model_size,
+                settings.whisper_device,
+                settings.whisper_compute_type,
+            )
+        except AIProviderError:
+            raise
+        except Exception as exc:
+            logger.exception("Local faster-whisper transcription failed")
+            raise AIProviderError(
+                f"Local Whisper transcription failed: {exc}",
+                status_code=502,
+            ) from exc
 
     if settings.stt_provider == "openai":
         return await _transcribe_openai_compatible(
@@ -202,24 +251,6 @@ async def transcribe_audio(
             api_key=settings.gemini_api_key.strip(),
             model=settings.gemini_stt_model,
         )
-
-    if settings.stt_provider == "local_whisper":
-        try:
-            return await asyncio.to_thread(
-                _run_local_whisper,
-                audio_path,
-                settings.whisper_model_size,
-                settings.whisper_device,
-                settings.whisper_compute_type,
-            )
-        except AIProviderError:
-            raise
-        except Exception as exc:
-            logger.exception("Local faster-whisper transcription failed")
-            raise AIProviderError(
-                f"Local Whisper transcription failed: {exc}",
-                status_code=502,
-            ) from exc
 
     raise ProviderNotConfiguredError(
         f"Unsupported STT provider: {settings.stt_provider}"

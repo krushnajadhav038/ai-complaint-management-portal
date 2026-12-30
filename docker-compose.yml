@@ -31,8 +31,13 @@ services:
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
       UPLOAD_DIR: /app/uploads
       MAX_UPLOAD_SIZE_MB: 25
-      STT_PROVIDER: ${STT_PROVIDER:-openai}
-      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      STT_PROVIDER: ${STT_PROVIDER:-local_whisper}
+      LLM_PROVIDER: ${LLM_PROVIDER:-local_nlp}
+      WHISPER_MODEL_SIZE: ${WHISPER_MODEL_SIZE:-base}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:3b}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_STT_MODEL: ${OPENAI_STT_MODEL:-whisper-1}
       OPENAI_LLM_MODEL: ${OPENAI_LLM_MODEL:-gpt-4o-mini}
@@ -42,13 +47,11 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_STT_MODEL: ${GEMINI_STT_MODEL:-gemini-2.5-flash}
       GEMINI_LLM_MODEL: ${GEMINI_LLM_MODEL:-gemini-2.5-flash}
-      WHISPER_MODEL_SIZE: ${WHISPER_MODEL_SIZE:-base}
-      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
-      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
     ports:
       - "8000:8000"
     volumes:
       - audio_uploads:/app/uploads
+      - whisper_cache:/root/.cache/huggingface
     command: >
       sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
 
@@ -70,3 +73,4 @@ services:
 volumes:
   postgres_data:
   audio_uploads:
+  whisper_cache:

@@ -1,3 +1,4 @@
-# Optional dependencies for offline/local Whisper transcription (STT_PROVIDER=local_whisper)
-# Note: Also requires ffmpeg installed on the system for non-WAV formats.
+# Dependencies for 100% offline/local Whisper transcription (STT_PROVIDER=local_whisper)
+# PyAV (installed transitively) decodes MP3, WAV, M4A, OGG, WebM, FLAC, and MP4 even without system ffmpeg.
 faster-whisper==1.1.1
+requests==2.32.3

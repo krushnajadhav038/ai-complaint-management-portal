@@ -8,11 +8,15 @@ An end-to-end **AI-Powered Complaint Management Portal** where users upload voic
 - Upload audio files (`.mp3`, `.wav`, `.m4a`, `.ogg`, `.webm`, `.flac`, `.mp4`, `.mpeg`, `.mpga`, up to 25 MB) via drag-and-drop or file picker.
 - Optional **in-browser microphone recording** (`MediaRecorder` API) with live duration timer and playback preview.
 - **Speech-to-Text Transcription** via pluggable Whisper / STT backends:
-  - **OpenAI Whisper** (`whisper-1`, default)
+  - **Offline `faster-whisper`** (`base` / `small` / `medium`, **default — 100% local, zero API keys**)
+  - **OpenAI Whisper** (`whisper-1`)
   - **Groq Whisper** (`whisper-large-v3-turbo`)
   - **Google Gemini** (`gemini-2.5-flash` native audio transcription)
-  - **Local `faster-whisper`** (offline/self-hosted option)
-- **Structured LLM Complaint Analysis** extracting:
+- **Complaint Analysis** (100% offline or cloud LLM):
+  - **Built-in offline analyzer** (`local_nlp`, **default — zero API keys, zero external servers**)
+  - **Local Ollama LLM** (`ollama`, e.g. `llama3.2:3b` — 100% offline open-source LLM)
+  - **Cloud LLM APIs**: OpenAI (`gpt-4o-mini`), Groq (`llama-3.3-70b-versatile`), Google Gemini (`gemini-2.5-flash`)
+- Automatically extracts:
   - **Product** (normalized product name)
   - **Complaint Category** (strictly mapped to):
     - `Late Delivery`
@@ -36,8 +40,8 @@ An end-to-end **AI-Powered Complaint Management Portal** where users upload voic
 
 - **Frontend:** Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4, Recharts, Lucide Icons
 - **Backend:** Python 3.11+, FastAPI, SQLAlchemy 2 (async), Alembic migrations, Pydantic v2
-- **Speech-to-Text:** OpenAI Whisper / Groq Whisper / Gemini / local `faster-whisper`
-- **AI Analysis:** OpenAI (`gpt-4o-mini`) / Groq (`llama-3.3-70b-versatile`) / Google Gemini (`gemini-2.5-flash`)
+- **Speech-to-Text:** Offline `faster-whisper` (default) / OpenAI Whisper / Groq Whisper / Gemini
+- **AI Analysis:** Offline `local_nlp` (default) / Local Ollama LLM / OpenAI (`gpt-4o-mini`) / Groq (`llama-3.3-70b-versatile`) / Google Gemini (`gemini-2.5-flash`)
 - **Database:** PostgreSQL 16 (`asyncpg`)
 - **DevOps:** Docker Compose, GitHub Actions CI (`ruff`, `pytest`, `tsc`, `eslint`, `next build`)
 
@@ -73,14 +77,14 @@ An end-to-end **AI-Powered Complaint Management Portal** where users upload voic
 
 ## Quick Start with Docker Compose
 
-1. Copy the root environment file and set your AI API key:
+1. Copy the root environment file (works **100% offline with zero API keys** by default using `local_whisper` + `local_nlp`):
    ```bash
    cp .env.example .env
    ```
-   Set at least one provider key matching `STT_PROVIDER` and `LLM_PROVIDER`:
-   - Default OpenAI setup: set `OPENAI_API_KEY`
-   - Groq setup: set `STT_PROVIDER=groq`, `LLM_PROVIDER=groq`, and `GROQ_API_KEY`
-   - Gemini setup: set `STT_PROVIDER=gemini`, `LLM_PROVIDER=gemini`, and `GEMINI_API_KEY`
+   Optional provider switches in `.env`:
+   - **100% offline (default):** `STT_PROVIDER=local_whisper`, `LLM_PROVIDER=local_nlp`
+   - **100% offline with local open-source LLM:** `STT_PROVIDER=local_whisper`, `LLM_PROVIDER=ollama`, `OLLAMA_MODEL=llama3.2:3b`
+   - **Cloud API mode:** set `STT_PROVIDER` and `LLM_PROVIDER` to `openai`, `groq`, or `gemini` with the matching API key.
 
 2. Start PostgreSQL, FastAPI backend, and Next.js frontend:
    ```bash
@@ -113,11 +117,9 @@ alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
 
-*(Optional offline Whisper)*: To run transcription locally instead of using an API, install `ffmpeg` and run:
-```bash
-pip install -r requirements-local-whisper.txt
-```
-and set `STT_PROVIDER=local_whisper` in `backend/.env`.
+*(Offline Whisper note)*: `faster-whisper` and `requests` are listed in `backend/requirements-local-whisper.txt`. With `STT_PROVIDER=local_whisper` and `LLM_PROVIDER=local_nlp`, the backend runs **100% offline with zero API keys** (and PyAV decodes MP3/WAV/M4A/OGG/WebM/FLAC/MP4 even without `ffmpeg`). On the first transcription, the Whisper `base` model (~140 MB) is downloaded once and cached locally.
+
+*(Optional local LLM via Ollama)*: Install [Ollama](https://ollama.com/), run `ollama pull llama3.2:3b`, and set `LLM_PROVIDER=ollama` in `backend/.env` to use a local open-source LLM instead of `local_nlp`.
 
 ### 2. Frontend (Next.js)
 

@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from app.core.config import Settings
 from app.models.complaint import ComplaintCategory, ComplaintPriority
 from app.schemas.complaint import AIAnalysisResult
+from app.services.local_analyzer import analyze_transcript_locally
 from app.services.transcription import AIProviderError, ProviderNotConfiguredError
 
 logger = logging.getLogger(__name__)
@@ -193,8 +194,20 @@ async def analyze_transcript(
     configured, detail = settings.is_llm_configured()
     if not configured:
         raise ProviderNotConfiguredError(
-            f"LLM provider '{settings.llm_provider}' is not ready: {detail}. "
-            "Set the required API key in backend/.env."
+            f"LLM provider '{settings.llm_provider}' is not ready: {detail}."
+        )
+
+    if settings.llm_provider == "local_nlp":
+        result = analyze_transcript_locally(transcript)
+        return AnalysisEnvelope(result=result, provider="local_nlp:offline-analyzer")
+
+    if settings.llm_provider == "ollama":
+        return await _analyze_openai_compatible(
+            transcript=transcript,
+            api_key="ollama",
+            model=settings.ollama_model,
+            base_url=settings.ollama_base_url,
+            provider_label="ollama",
         )
 
     if settings.llm_provider == "openai":

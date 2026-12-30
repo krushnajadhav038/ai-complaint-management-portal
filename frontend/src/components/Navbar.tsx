@@ -50,7 +50,12 @@ export function Navbar() {
         ? {
             dot: "bg-emerald-500",
             bg: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-            label: "AI Ready",
+            label:
+              health.stt.provider === "local_whisper" &&
+              (health.llm.provider === "local_nlp" ||
+                health.llm.provider === "ollama")
+                ? "Offline AI Ready"
+                : "AI Ready",
             title: `DB: connected | STT: ${health.stt.detail} | LLM: ${health.llm.detail}`,
           }
         : {
