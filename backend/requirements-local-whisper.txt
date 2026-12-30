@@ -1,0 +1,3 @@
+# Optional dependencies for offline/local Whisper transcription (STT_PROVIDER=local_whisper)
+# Note: Also requires ffmpeg installed on the system for non-WAV formats.
+faster-whisper==1.1.1
