@@ -158,10 +158,34 @@ _CATEGORY_SIGNALS: dict[ComplaintCategory, list[tuple[str, float]]] = {
     ],
 }
 
+_LOW_PRIORITY_SIGNALS: list[tuple[str, float, str]] = [
+    ("not urgent", 4.0, "Customer explicitly stated the issue is not urgent"),
+    ("not an urgent", 4.0, "Customer explicitly stated the issue is not urgent"),
+    ("no rush", 3.5, "Customer indicated there is no rush"),
+    ("no hurry", 3.5, "Customer indicated there is no hurry"),
+    ("not a big deal", 3.0, "Customer described the issue as minor"),
+    ("minor issue", 3.0, "Customer described the issue as minor"),
+    ("minor cosmetic", 3.0, "Only a minor cosmetic issue reported"),
+    ("whenever you can", 2.5, "No immediate deadline requested"),
+    ("when you have time", 2.5, "No immediate deadline requested"),
+    ("already resolved", 3.5, "Issue is reported as already resolved"),
+    ("working perfectly", 2.5, "Product is working normally"),
+    ("works perfectly", 2.5, "Product is working normally"),
+    ("works fine", 2.0, "Product is working normally"),
+    ("price and other details are correct", 3.0, "Only non-financial invoice details need correction"),
+    ("incorrect billing address", 2.0, "Administrative billing address update requested"),
+    ("wrong billing address", 2.0, "Administrative billing address update requested"),
+]
+
+_NEGATION_RE = re.compile(
+    r"\b(?:not|no|never|without|isn't|aren't|wasn't|weren't|don't|doesn't|didn't|hardly|barely)\s+(?:\w+\s+){0,2}$"
+)
+
 _HIGH_PRIORITY_SIGNALS: list[tuple[str, float, str]] = [
     ("safety", 4.0, "Mentions a potential safety concern"),
     ("hazard", 4.0, "Mentions a potential safety hazard"),
     ("spark", 4.5, "Reports electrical sparking hazard"),
+    ("sparking", 4.5, "Reports electrical sparking hazard"),
     ("smoke", 4.5, "Reports smoke or overheating hazard"),
     ("fire", 5.0, "Reports potential fire risk"),
     ("injury", 5.0, "Reports an injury or bodily risk"),
@@ -177,9 +201,14 @@ _HIGH_PRIORITY_SIGNALS: list[tuple[str, float, str]] = [
     ("double charged", 3.2, "Duplicate billing charge reported"),
     ("charged twice", 3.2, "Duplicate billing charge reported"),
     ("overcharged", 2.8, "Billing overcharge reported"),
+    ("overcharge", 2.8, "Billing overcharge reported"),
     ("fraud", 4.0, "Reports potential unauthorized charge"),
+    ("unauthorized charge", 4.0, "Reports potential unauthorized charge"),
     ("critical", 3.5, "Critical impact described"),
+    ("serious affecting", 3.0, "Issue is seriously affecting daily use"),
+    ("seriously affecting", 3.0, "Issue is seriously affecting daily use"),
     ("deadline", 3.0, "Impacts a time-sensitive deadline"),
+    ("daily work", 2.2, "Impacts customer daily work"),
     ("business", 2.2, "Impacts customer business operations"),
     ("weeks late", 3.2, "Severe delivery delay of multiple weeks"),
     ("never arrived", 3.0, "Shipment never arrived"),
@@ -190,11 +219,23 @@ _HIGH_PRIORITY_SIGNALS: list[tuple[str, float, str]] = [
 ]
 
 _MEDIUM_PRIORITY_SIGNALS: list[tuple[str, float, str]] = [
+    ("haven't received", 2.5, "Order has not been received yet"),
+    ("have not received", 2.5, "Order has not been received yet"),
+    ("hasn't arrived", 2.5, "Order has not arrived yet"),
+    ("has not arrived", 2.5, "Order has not arrived yet"),
+    ("not received", 2.2, "Order has not been received yet"),
+    ("still waiting", 2.0, "Customer is still waiting on resolution"),
+    ("in transit", 1.8, "Shipment is delayed in transit"),
+    ("in transition", 1.8, "Shipment is delayed in transit"),
+    ("overdue", 2.2, "Delivery is overdue"),
+    ("behind schedule", 2.0, "Delivery is behind schedule"),
+    ("no proper response", 2.2, "Customer has not received a proper support response"),
+    ("no response", 2.0, "Customer has not received a support response"),
     ("delay", 1.8, "Notable delivery delay reported"),
     ("delayed", 1.8, "Notable delivery delay reported"),
     ("late", 1.5, "Delivery arrived late"),
     ("missing", 2.0, "Missing parts or components reported"),
-    ("wrong", 1.8, "Incorrect item or charge reported"),
+    ("wrong", 1.5, "Incorrect item or charge reported"),
     ("crash", 2.2, "Software/app crash affecting normal use"),
     ("crashes", 2.2, "Software/app crash affecting normal use"),
     ("crashing", 2.2, "Software/app crash affecting normal use"),
@@ -202,6 +243,9 @@ _MEDIUM_PRIORITY_SIGNALS: list[tuple[str, float, str]] = [
     ("freezing", 2.0, "Product freezing during normal use"),
     ("freezes", 2.0, "Product freezing during normal use"),
     ("not working", 2.0, "Product feature is not working properly"),
+    ("stopped working", 2.2, "Product stopped working"),
+    ("leaking", 2.5, "Product is leaking"),
+    ("leak", 2.2, "Product leak reported"),
     ("bug", 1.8, "Product bug affecting functionality"),
     ("defect", 2.0, "Product defect reported"),
     ("defective", 2.2, "Defective product reported"),
@@ -210,6 +254,7 @@ _MEDIUM_PRIORITY_SIGNALS: list[tuple[str, float, str]] = [
     ("misaligned", 2.0, "Assembly alignment problem reported"),
     ("instructions", 1.5, "Unclear instructions slowing setup"),
     ("frustrated", 1.8, "Customer expressed frustration"),
+    ("frustrating", 1.8, "Customer expressed frustration"),
     ("disappointed", 1.5, "Customer expressed disappointment"),
     ("days", 1.0, "Multi-day issue impact"),
 ]
@@ -444,63 +489,139 @@ def _classify_category(transcript: str) -> ComplaintCategory:
     return best_category
 
 
+def _has_affirmative_match(
+    lower: str, phrase: str, *, check_negation: bool = True
+) -> bool:
+    if " " in phrase or "-" in phrase:
+        pattern = re.compile(re.escape(phrase))
+    else:
+        pattern = re.compile(rf"\b{re.escape(phrase)}\b")
+
+    for match in pattern.finditer(lower):
+        if not check_negation:
+            return True
+        # Inspect preceding words in the same sentence/clause for negations
+        prefix_start = max(0, match.start() - 28)
+        prefix = lower[prefix_start : match.start()]
+        # Reset prefix at the most recent sentence/clause boundary
+        clause_prefix = re.split(r"[.!?;,]", prefix)[-1]
+        if not _NEGATION_RE.search(clause_prefix):
+            return True
+    return False
+
+
 def _score_priority(
     transcript: str, category: ComplaintCategory
 ) -> tuple[ComplaintPriority, str]:
     lower = transcript.lower()
     high_score = 0.0
     medium_score = 0.0
-    reasons: list[str] = []
-
-    for phrase, weight, reason in _HIGH_PRIORITY_SIGNALS:
-        matched = (
-            phrase in lower
-            if " " in phrase
-            else bool(re.search(rf"\b{re.escape(phrase)}\b", lower))
-        )
-        if matched:
-            high_score += weight
-            if reason not in reasons:
-                reasons.append(reason)
-
+    low_score = 0.0
+    high_reasons: list[str] = []
     medium_reasons: list[str] = []
+    low_reasons: list[str] = []
+
+    for phrase, weight, reason in _LOW_PRIORITY_SIGNALS:
+        if _has_affirmative_match(lower, phrase, check_negation=False):
+            low_score += weight
+            if reason not in low_reasons:
+                low_reasons.append(reason)
+
+    # Single-word/affirmative high-priority signals skip negated matches (e.g., "not urgent")
+    _NON_NEGATED_HIGH_PHRASES = {"never arrived", "won't turn on"}
+    for phrase, weight, reason in _HIGH_PRIORITY_SIGNALS:
+        check_neg = phrase not in _NON_NEGATED_HIGH_PHRASES
+        if _has_affirmative_match(lower, phrase, check_negation=check_neg):
+            high_score += weight
+            if reason not in high_reasons:
+                high_reasons.append(reason)
+
+    _NON_NEGATED_MED_PHRASES = {
+        "haven't received",
+        "have not received",
+        "hasn't arrived",
+        "has not arrived",
+        "not received",
+        "no proper response",
+        "no response",
+        "not working",
+    }
     for phrase, weight, reason in _MEDIUM_PRIORITY_SIGNALS:
-        matched = (
-            phrase in lower
-            if " " in phrase
-            else bool(re.search(rf"\b{re.escape(phrase)}\b", lower))
-        )
-        if matched:
+        check_neg = phrase not in _NON_NEGATED_MED_PHRASES
+        if _has_affirmative_match(lower, phrase, check_negation=check_neg):
             medium_score += weight
             if reason not in medium_reasons:
                 medium_reasons.append(reason)
+
+    # Numeric delivery delay escalation (e.g. "more than 10 days", "14 days late")
+    if category == ComplaintCategory.LATE_DELIVERY:
+        day_counts = [int(m.group(1)) for m in re.finditer(r"\b(\d+)\s+days?\b", lower)]
+        max_days = max(day_counts, default=0)
+        if max_days >= 14:
+            high_score += 3.0
+            high_reasons.insert(0, f"Delivery delayed by {max_days} days")
+        elif max_days >= 7:
+            medium_score += 2.5
+            medium_reasons.insert(0, f"Delivery delayed by over {max_days} days")
 
     # Strong exclamation tone contributes mildly to urgency
     if transcript.count("!") >= 2:
         high_score += 1.0
 
+    # Explicit non-urgent / low-impact feedback wins unless there is a true severe hazard
+    severe_override = any(
+        w in lower
+        for w in (
+            "safety",
+            "hazard",
+            "spark",
+            "smoke",
+            "fire",
+            "injury",
+            "injured",
+            "shock",
+            "unusable",
+            "double charged",
+            "charged twice",
+            "fraud",
+            "unauthorized charge",
+        )
+    )
+    if low_score >= 3.0 and not severe_override:
+        primary_reason = (
+            low_reasons[0]
+            if low_reasons
+            else "Customer indicated low urgency with no severe impact."
+        )
+        return ComplaintPriority.LOW, f"{primary_reason}."
+
     if high_score >= 3.0:
-        primary_reason = reasons[0] if reasons else "High urgency detected in complaint."
+        primary_reason = (
+            high_reasons[0] if high_reasons else "High urgency detected in complaint"
+        )
         return ComplaintPriority.HIGH, f"{primary_reason}."
 
-    if high_score >= 1.5 or medium_score >= 1.5 or category in {
-        ComplaintCategory.MANUFACTURING_ISSUE,
-        ComplaintCategory.INVOICE_ISSUE,
-    }:
+    # Subtract mild low-priority signals before deciding Medium vs Low
+    effective_medium = medium_score - (low_score * 0.6)
+    if high_score >= 1.5 or effective_medium >= 1.5 or (
+        category == ComplaintCategory.MANUFACTURING_ISSUE and low_score < 2.0
+    ):
         primary_reason = (
             medium_reasons[0]
             if medium_reasons
             else (
-                reasons[0]
-                if reasons
-                else f"Moderate urgency assigned for {category.value}."
+                high_reasons[0]
+                if high_reasons
+                else f"Moderate urgency assigned for {category.value}"
             )
         )
         return ComplaintPriority.MEDIUM, f"{primary_reason}."
 
     return (
         ComplaintPriority.LOW,
-        "No urgent safety, outage, or severe billing impact detected.",
+        low_reasons[0] + "."
+        if low_reasons
+        else "No urgent safety, outage, or severe billing impact detected.",
     )
 
 

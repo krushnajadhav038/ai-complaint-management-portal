@@ -84,3 +84,47 @@ async def test_analyze_transcript_uses_offline_local_nlp_without_api_key():
     assert envelope.result.category == ComplaintCategory.INVOICE_ISSUE
     assert envelope.result.priority == ComplaintPriority.HIGH
     assert "LuminaDesk" in envelope.result.product
+
+
+def test_local_analyzer_respects_not_urgent_invoice_address_fix():
+    text = (
+        "Hello, I recently purchased a wireless keyboard. I received the product successfully "
+        "and it's working perfectly. However, the invoice sent to my email contains an incorrect "
+        "billing address. The product price and other details are correct. "
+        "This is not urgent, but I would like to get it corrected."
+    )
+    res = analyze_transcript_locally(text)
+    assert res.category == ComplaintCategory.INVOICE_ISSUE
+    assert res.priority == ComplaintPriority.LOW
+    assert "not urgent" in (res.priority_reason or "").lower()
+
+
+def test_local_analyzer_late_delivery_over_10_days_is_medium():
+    text = (
+        "Hi, I placed an order for a Dell Inspiron laptop. It was supposed to be delivered within 5 days. "
+        "However, it has been more than 10 days and I still haven't received my laptop. "
+        "The tracking page keeps showing that the shipment is in transition. "
+        "I tried contacting customer support twice but I haven't received a proper response."
+    )
+    res = analyze_transcript_locally(text)
+    assert res.category == ComplaintCategory.LATE_DELIVERY
+    assert res.priority == ComplaintPriority.MEDIUM
+
+
+def test_local_analyzer_severe_product_bug_and_leaking_machine_are_high():
+    phone_text = (
+        "Hello, I purchased a new OnePlus smartphone last week. After installing the latest software update, "
+        "the phone randomly restarts every 15 minutes and freezes when I open the camera app. "
+        "I use this phone for my daily work, so please provide a software fix immediately."
+    )
+    phone_res = analyze_transcript_locally(phone_text)
+    assert phone_res.category == ComplaintCategory.PRODUCT_BUG
+    assert phone_res.priority == ComplaintPriority.HIGH
+
+    washer_text = (
+        "My Samsung washing machine has been making a loud vibrating noise and water was leaking from the bottom. "
+        "This is really frustrating because the machine is practically unusable."
+    )
+    washer_res = analyze_transcript_locally(washer_text)
+    assert washer_res.category == ComplaintCategory.MANUFACTURING_ISSUE
+    assert washer_res.priority == ComplaintPriority.HIGH
